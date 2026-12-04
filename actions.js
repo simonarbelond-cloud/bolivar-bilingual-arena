@@ -10,6 +10,8 @@
     TIME_PER_QUESTION_SEC: 15,
     BASE_POINTS: 100,
     STREAK_BONUS: 25,
+    WIN_ACCURACY_THRESHOLD: 50,
+    SOUND_STORAGE_KEY: 'bba-sound-enabled',
     MODES: {
       EN_ES: 'EN_ES',
       ES_EN: 'ES_EN',
@@ -275,6 +277,8 @@
     timerId: null,
     deadlineMs: 0,
     currentCorrectAnswer: '',
+    isSoundEnabled: loadSoundPreference(),
+    audioCtx: null,
   };
 
   const dom = {
@@ -283,6 +287,10 @@
       game: document.getElementById('game-screen'),
       results: document.getElementById('results-screen'),
     },
+    soundToggleBtn: document.getElementById('sound-toggle-btn'),
+    soundToggleLabel: document.getElementById('sound-toggle-label'),
+    iconSoundOn: document.getElementById('icon-sound-on'),
+    iconSoundOff: document.getElementById('icon-sound-off'),
     modeCards: Array.from(document.querySelectorAll('.mode-card')),
     startBtn: document.getElementById('start-btn'),
     questionCounter: document.getElementById('question-counter'),
@@ -338,6 +346,123 @@
 
   function formatModeLabel(mode) {
     return mode === GAME_CONFIG.MODES.EN_ES ? 'EN → ES' : 'ES → EN';
+  }
+
+  /* ========================================================================
+     Motor de Sonido (Web Audio API sin dependencias externas)
+     ======================================================================== */
+
+  function loadSoundPreference() {
+    try {
+      const saved = window.localStorage.getItem(GAME_CONFIG.SOUND_STORAGE_KEY);
+      return saved === null ? true : saved === 'true';
+    } catch (_err) {
+      return true;
+    }
+  }
+
+  function saveSoundPreference(enabled) {
+    try {
+      window.localStorage.setItem(GAME_CONFIG.SOUND_STORAGE_KEY, String(enabled));
+    } catch (_err) {
+      /* Ignora errores de almacenamiento en modos restringidos */
+    }
+  }
+
+  function ensureAudioContext() {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+
+    if (!state.audioCtx) {
+      state.audioCtx = new AudioCtx();
+    }
+    if (state.audioCtx.state === 'suspended' && typeof state.audioCtx.resume === 'function') {
+      state.audioCtx.resume().catch(() => {});
+    }
+    return state.audioCtx;
+  }
+
+  function scheduleTone(ctx, { freqStart, freqEnd, type = 'sine', duration = 0.14, delay = 0, volume = 0.14 }) {
+    const startTime = ctx.currentTime + delay;
+    const oscillator = ctx.createOscillator();
+    const gainNode = ctx.createGain();
+
+    oscillator.type = type;
+    oscillator.frequency.setValueAtTime(freqStart, startTime);
+    if (freqEnd !== undefined) {
+      oscillator.frequency.exponentialRampToValueAtTime(Math.max(1, freqEnd), startTime + duration);
+    }
+
+    gainNode.gain.setValueAtTime(0.0001, startTime);
+    gainNode.gain.linearRampToValueAtTime(volume, startTime + 0.015);
+    gainNode.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+
+    oscillator.connect(gainNode);
+    gainNode.connect(ctx.destination);
+
+    oscillator.start(startTime);
+    oscillator.stop(startTime + duration + 0.02);
+  }
+
+  function playCue(notes) {
+    if (!state.isSoundEnabled) return;
+    const ctx = ensureAudioContext();
+    if (!ctx) return;
+
+    notes.forEach((note) => scheduleTone(ctx, note));
+  }
+
+  function playCorrectSound() {
+    playCue([
+      { freqStart: 523.25, type: 'triangle', duration: 0.11, delay: 0, volume: 0.15 },
+      { freqStart: 659.25, freqEnd: 783.99, type: 'triangle', duration: 0.16, delay: 0.08, volume: 0.16 },
+    ]);
+  }
+
+  function playWrongSound() {
+    playCue([
+      { freqStart: 246.94, freqEnd: 174.61, type: 'triangle', duration: 0.22, delay: 0, volume: 0.15 },
+      { freqStart: 164.81, freqEnd: 130.81, type: 'sine', duration: 0.18, delay: 0.07, volume: 0.12 },
+    ]);
+  }
+
+  function playTimeoutSound() {
+    playCue([
+      { freqStart: 440, type: 'sine', duration: 0.1, delay: 0, volume: 0.14 },
+      { freqStart: 329.63, freqEnd: 261.63, type: 'triangle', duration: 0.2, delay: 0.13, volume: 0.15 },
+    ]);
+  }
+
+  function playVictorySound() {
+    playCue([
+      { freqStart: 523.25, type: 'triangle', duration: 0.12, delay: 0, volume: 0.15 },
+      { freqStart: 659.25, type: 'triangle', duration: 0.12, delay: 0.1, volume: 0.15 },
+      { freqStart: 783.99, type: 'triangle', duration: 0.14, delay: 0.2, volume: 0.16 },
+      { freqStart: 1046.5, type: 'triangle', duration: 0.34, delay: 0.32, volume: 0.18 },
+    ]);
+  }
+
+  function syncSoundToggleUI() {
+    const enabled = state.isSoundEnabled;
+    dom.soundToggleBtn.classList.toggle('is-sound-on', enabled);
+    dom.soundToggleBtn.classList.toggle('is-muted', !enabled);
+    dom.soundToggleBtn.setAttribute('aria-pressed', String(enabled));
+    dom.soundToggleBtn.setAttribute(
+      'aria-label',
+      enabled ? 'Silenciar efectos de sonido' : 'Activar efectos de sonido'
+    );
+    dom.iconSoundOn.hidden = !enabled;
+    dom.iconSoundOff.hidden = enabled;
+    dom.soundToggleLabel.textContent = enabled ? 'Sonido: ON' : 'Silencio';
+  }
+
+  function toggleSound() {
+    state.isSoundEnabled = !state.isSoundEnabled;
+    saveSoundPreference(state.isSoundEnabled);
+    syncSoundToggleUI();
+    if (state.isSoundEnabled) {
+      playCue([{ freqStart: 587.33, type: 'sine', duration: 0.09, delay: 0, volume: 0.1 }]);
+    }
   }
 
   /* ========================================================================
@@ -532,8 +657,10 @@
       pointsEarned = GAME_CONFIG.BASE_POINTS + streakBonus;
       state.score += pointsEarned;
       pulseStreakBadge();
+      playCorrectSound();
     } else {
       state.streak = 0;
+      playWrongSound();
     }
 
     updateHud();
@@ -547,6 +674,7 @@
     state.isRoundLocked = true;
     state.streak = 0;
 
+    playTimeoutSound();
     updateHud();
     revealOptionsState(null, false);
     showFeedback({ isCorrect: false, isTimeout: true, pointsEarned: 0 });
@@ -604,11 +732,17 @@
     dom.finalAccuracy.textContent = `${accuracy}%`;
 
     showScreen('results');
+    if (accuracy >= GAME_CONFIG.WIN_ACCURACY_THRESHOLD) {
+      playVictorySound();
+    }
   }
 
   /* ========================================================================
      Eventos e Inicialización
      ======================================================================== */
+
+  syncSoundToggleUI();
+  dom.soundToggleBtn.addEventListener('click', toggleSound);
 
   dom.modeCards.forEach((card) => {
     card.addEventListener('click', () => {

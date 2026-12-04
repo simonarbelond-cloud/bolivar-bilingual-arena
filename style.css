@@ -104,6 +104,68 @@ body {
   border-radius: 999px;
 }
 
+/* Barra superior persistente */
+.arena-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 16px;
+  margin-bottom: 22px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.topbar-brand {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.sound-toggle-btn {
+  appearance: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--neon-cyan);
+  background: var(--neon-cyan-soft);
+  border: 1px solid rgba(34, 211, 238, 0.36);
+  transition: transform var(--transition-fast), border-color var(--transition-fast),
+    background-color var(--transition-fast), color var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+.sound-toggle-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 0 18px rgba(34, 211, 238, 0.25);
+}
+
+.sound-toggle-btn.is-muted {
+  color: var(--text-muted);
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+  box-shadow: none;
+}
+
+.sound-toggle-btn.is-muted:hover {
+  color: var(--neon-crimson);
+  border-color: rgba(244, 63, 94, 0.45);
+  box-shadow: 0 0 14px rgba(244, 63, 94, 0.18);
+}
+
+.sound-icon {
+  display: block;
+  flex-shrink: 0;
+}
+
 .screen {
   display: none;
   animation: screenEnter 260ms ease-out;
@@ -339,7 +401,8 @@ body {
 /* Accesibilidad de foco */
 .btn:focus-visible,
 .mode-card:focus-visible,
-.option-btn:focus-visible {
+.option-btn:focus-visible,
+.sound-toggle-btn:focus-visible {
   outline: 2px solid var(--neon-cyan);
   outline-offset: 3px;
 }
